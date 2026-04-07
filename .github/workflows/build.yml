@@ -24,15 +24,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew || true
-
       - name: Generate Gradle wrapper
-        run: |
-          if [ ! -f gradlew ]; then
-            echo "Generating Gradle wrapper..."
-            gradle wrapper --gradle-version 8.11.1
-          fi
+        run: gradle wrapper --gradle-version 8.11.1
 
       - name: Build debug APK (verbose)
         run: ./gradlew assembleDebug --stacktrace --info

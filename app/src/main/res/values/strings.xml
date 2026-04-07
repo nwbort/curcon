@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CurCon</string>
+    <string name="widget_name">Currency Converter</string>
+    <string name="widget_description">Quick currency conversion</string>
+</resources>

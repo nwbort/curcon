@@ -40,8 +40,14 @@ import com.curcon.app.data.AppDatabase
 import com.curcon.app.ui.theme.CurConTheme
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 
 class WidgetConvertActivity : ComponentActivity() {
 
@@ -127,14 +133,20 @@ class WidgetConvertActivity : ComponentActivity() {
                                 keyboardType = KeyboardType.Decimal,
                                 imeAction = ImeAction.Done
                             ),
-                            keyboardActions = KeyboardActions(onDone = { done() })
+                            keyboardActions = KeyboardActions(onDone = { done() }),
+                            visualTransformation = ThousandSeparatorTransformation()
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
 
                         if (resultValue.isNotEmpty()) {
+                            val fmt = DecimalFormat("#,##0.######")
+                            val formattedInput = inputValue.toBigDecimalOrNull()
+                                ?.let { fmt.format(it) } ?: inputValue
+                            val formattedResult = resultValue.toBigDecimalOrNull()
+                                ?.let { fmt.format(it) } ?: resultValue
                             Text(
-                                text = "$inputValue $inputCurrency = $resultValue $resultCurrency",
+                                text = "$formattedInput $inputCurrency = $formattedResult $resultCurrency",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -164,18 +176,98 @@ class WidgetConvertActivity : ComponentActivity() {
         }
     }
 
+    private fun formatCompact(value: String): String {
+        val number = value.toBigDecimalOrNull() ?: return value
+        val abs = number.abs()
+        return when {
+            abs >= BigDecimal("1000000000") -> {
+                val v = number.divide(BigDecimal("1000000000"), 1, RoundingMode.HALF_UP)
+                    .stripTrailingZeros().toPlainString()
+                "${v}b"
+            }
+            abs >= BigDecimal("1000000") -> {
+                val v = number.divide(BigDecimal("1000000"), 1, RoundingMode.HALF_UP)
+                    .stripTrailingZeros().toPlainString()
+                "${v}m"
+            }
+            abs >= BigDecimal("1000") -> {
+                val v = number.divide(BigDecimal("1000"), 1, RoundingMode.HALF_UP)
+                    .stripTrailingZeros().toPlainString()
+                "${v}k"
+            }
+            else -> number.setScale(2, RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString()
+        }
+    }
+
     private suspend fun updateAllWidgets(pairId: Long, input: String, result: String) {
+        val compactInput = formatCompact(input)
+        val compactResult = formatCompact(result)
         val manager = GlanceAppWidgetManager(this)
         val glanceIds = manager.getGlanceIds(CurrencyWidget::class.java)
 
         for (glanceId in glanceIds) {
             updateAppWidgetState(this, glanceId) { prefs ->
                 if (prefs[CurrencyWidget.PREF_PAIR_ID] == pairId) {
-                    prefs[CurrencyWidget.PREF_LAST_INPUT] = input
-                    prefs[CurrencyWidget.PREF_LAST_RESULT] = result
+                    prefs[CurrencyWidget.PREF_LAST_INPUT] = compactInput
+                    prefs[CurrencyWidget.PREF_LAST_RESULT] = compactResult
                 }
             }
             CurrencyWidget().update(this, glanceId)
         }
+    }
+}
+
+private class ThousandSeparatorTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val original = text.text
+        if (original.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+
+        val symbols = DecimalFormatSymbols.getInstance()
+        val decSep = symbols.decimalSeparator
+        val grpSep = symbols.groupingSeparator
+
+        val parts = original.split('.')
+        val intPart = parts[0]
+        val decPart = if (parts.size > 1) parts[1] else null
+
+        // Format integer part with grouping separators
+        val negative = intPart.startsWith("-")
+        val digits = if (negative) intPart.drop(1) else intPart
+        val formatted = buildString {
+            if (negative) append('-')
+            for ((i, c) in digits.withIndex()) {
+                if (i > 0 && (digits.length - i) % 3 == 0) append(grpSep)
+                append(c)
+            }
+            if (decPart != null) {
+                append(decSep)
+                append(decPart)
+            }
+        }
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                // Count how many group separators appear before this offset in the transformed string
+                var transformedOffset = 0
+                var originalCount = 0
+                for (ch in formatted) {
+                    if (originalCount == offset) break
+                    transformedOffset++
+                    if (ch != grpSep) originalCount++
+                }
+                return transformedOffset
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                var originalOffset = 0
+                for (i in 0 until offset.coerceAtMost(formatted.length)) {
+                    if (formatted[i] != grpSep) originalOffset++
+                }
+                return originalOffset
+            }
+        }
+
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
     }
 }

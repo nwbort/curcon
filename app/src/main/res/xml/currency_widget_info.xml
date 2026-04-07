@@ -14,4 +14,3 @@
     android:updatePeriodMillis="0"
     android:description="@string/widget_description"
     android:previewLayout="@layout/widget_preview" />
-</appwidget-provider>
